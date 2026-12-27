@@ -1,0 +1,74 @@
+
+name: Build Liquid Island APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Find ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ZIP do projeto nao encontrado"
+            exit 1
+          fi
+          mkdir appsrc
+          unzip -q "$ZIP_FILE" -d appsrc
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare Android project
+        run: |
+          PACKAGE_JSON=$(find appsrc -name package.json -print -quit)
+          if [ -z "$PACKAGE_JSON" ]; then
+            echo "package.json nao encontrado"
+            exit 1
+          fi
+          cd "$(dirname "$PACKAGE_JSON")"
+          npm install
+          npm install @capacitor/core @capacitor/android
+          npm install --save-dev @capacitor/cli
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.edvaldo.liquidisland",
+            "appName": "Liquid Island",
+            "webDir": "dist"
+          }
+          EOF
+
+          npm run build
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liquid-Island-APK
+          path: appsrc/**/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
